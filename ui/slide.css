@@ -133,19 +133,40 @@
 }
 .fx-logo { padding: 1.4cqh 2cqh; border-radius: 1.2cqh; background: rgba(255, 255, 255, .9); }
 .fx-logo img { display: block; height: 6cqh; }
-.fx-top-right { top: 4cqh; right: 3cqw; }
-.fx-top-left { top: 4cqh; left: 3cqw; }
-.fx-bottom-right { bottom: 4cqh; right: 3cqw; }
-.fx-bottom-left { bottom: 4cqh; left: 3cqw; }
 .fx-clock {
-  top: 3.5cqh; left: 3cqw; padding: .8cqh 2cqh; border-radius: 1cqh; background: rgba(20, 14, 10, .7);
+  padding: .8cqh 2cqh; border-radius: 1cqh; background: rgba(20, 14, 10, .7);
   color: #fff; font: 600 5cqh/1 Bahnschrift, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums;
 }
 .fx-countdown {
-  right: 4cqw; bottom: 6cqh; display: flex; flex-direction: column; align-items: flex-end; gap: .5cqh;
+  display: flex; flex-direction: column; align-items: center; gap: .5cqh;
   padding: 1.6cqh 2.6cqh; border-radius: 1.2cqh; background: rgba(20, 14, 10, .78); color: #fff;
 }
 .fx-countdown small { font: 500 3cqh/1 "Segoe UI", sans-serif; opacity: .85; }
 .fx-countdown b { font: 600 10cqh/1 Bahnschrift, "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
 .sl-fx-under { position: absolute; inset: 0; pointer-events: none; }
 .fx-tint { position: absolute; inset: 0; mix-blend-mode: soft-light; }
+.sl-fx > [data-place] { transform-origin: center; width: max-content; }
+.fx-note {
+  padding: 1.2cqh 2.6cqh; border-radius: 1cqh; background: rgba(20, 14, 10, .78); color: #fff;
+  font: 600 3.6cqh/1.2 "Segoe UI", system-ui, sans-serif; max-width: 80cqw; white-space: normal; text-align: center;
+}
+.fx-live {
+  display: flex; align-items: center; gap: 1cqh; padding: .9cqh 2cqh; border-radius: 99px;
+  background: #d62f2f; color: #fff; font: 800 3.2cqh/1 "Segoe UI", system-ui, sans-serif; letter-spacing: .12em;
+}
+.fx-live i { width: 1.6cqh; height: 1.6cqh; border-radius: 50%; background: #fff; animation: fx-pulse 1.4s ease-in-out infinite; }
+@keyframes fx-pulse { 50% { opacity: .25; } }
+.fx-leak {
+  inset: 0; mix-blend-mode: screen;
+  background: radial-gradient(circle at 0% 20%, rgba(255, 120, 40, .6), transparent 45%), radial-gradient(circle at 100% 90%, rgba(255, 60, 120, .4), transparent 40%);
+  animation: fx-leak 9s ease-in-out infinite alternate;
+}
+@keyframes fx-leak { from { opacity: .45; } to { opacity: 1; } }
+.fx-fog {
+  inset: -20%; filter: blur(3cqh); opacity: .8;
+  background: radial-gradient(ellipse at 20% 80%, rgba(255, 255, 255, .35), transparent 50%), radial-gradient(ellipse at 80% 72%, rgba(255, 255, 255, .3), transparent 45%), radial-gradient(ellipse at 50% 100%, rgba(255, 255, 255, .45), transparent 55%);
+  animation: fx-drift 30s ease-in-out infinite alternate;
+}
+@keyframes fx-drift { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
+.fx-spotlight { inset: 0; background: radial-gradient(ellipse 48% 58% at 50% 46%, transparent 45%, rgba(0, 0, 0, .78) 100%); }
+.fx-letterbox { inset: 0; background: linear-gradient(#000 0 0) top / 100% 11% no-repeat, linear-gradient(#000 0 0) bottom / 100% 11% no-repeat; }

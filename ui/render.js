@@ -151,19 +151,59 @@
     { id: 'vintage', group: 'Colour', name: 'Vintage', css: 'sepia(.55) contrast(.92) brightness(1.04) saturate(.9)', tint: 'rgba(150, 100, 40, .35)' },
     { id: 'dim', group: 'Colour', name: 'Dim background', css: 'brightness(.5)', hint: 'Makes lyrics easier to read on busy backgrounds' },
     { id: 'soft', group: 'Colour', name: 'Soft focus', css: 'blur(.7cqh) brightness(.9)' },
+    { id: 'golden', group: 'Colour', name: 'Golden hour', css: 'sepia(.3) saturate(1.4) brightness(1.05)', tint: 'rgba(255, 170, 60, .45)' },
+    { id: 'sepia', group: 'Colour', name: 'Sepia', css: 'sepia(.9) contrast(.95)' },
+    { id: 'vivid', group: 'Colour', name: 'Vivid', css: 'saturate(1.6) contrast(1.08)' },
+    { id: 'contrast', group: 'Colour', name: 'High contrast', css: 'contrast(1.4) saturate(1.1)' },
+    { id: 'matte', group: 'Colour', name: 'Faded matte', css: 'contrast(.78) brightness(1.1) saturate(.8)', tint: 'rgba(130, 115, 100, .3)' },
+    { id: 'rose', group: 'Colour', name: 'Rose', css: 'saturate(.9)', tint: 'rgba(255, 90, 140, .45)' },
+    { id: 'night', group: 'Colour', name: 'Night', css: 'brightness(.6) saturate(.7)', tint: 'rgba(20, 40, 120, .6)' },
     { id: 'snow', group: 'Effects', name: 'Falling snow' },
     { id: 'rain', group: 'Effects', name: 'Gentle rain' },
     { id: 'bokeh', group: 'Effects', name: 'Golden bokeh' },
+    { id: 'confetti', group: 'Effects', name: 'Confetti' },
+    { id: 'fireflies', group: 'Effects', name: 'Fireflies' },
+    { id: 'stars', group: 'Effects', name: 'Twinkling stars' },
+    { id: 'petals', group: 'Effects', name: 'Falling petals' },
+    { id: 'embers', group: 'Effects', name: 'Rising embers' },
     { id: 'rays', group: 'Effects', name: 'Light rays' },
+    { id: 'leak', group: 'Effects', name: 'Light leak' },
+    { id: 'fog', group: 'Effects', name: 'Soft fog' },
+    { id: 'spotlight', group: 'Effects', name: 'Spotlight' },
     { id: 'vignette', group: 'Effects', name: 'Vignette' },
+    { id: 'letterbox', group: 'Effects', name: 'Cinema bars' },
     { id: 'grain', group: 'Effects', name: 'Film grain' },
     { id: 'lowerThird', group: 'On screen', name: 'Lower third', options: [['name', 'Name', 'Pastor John Smith'], ['role', 'Title or role', 'Senior Pastor']] },
     { id: 'banner', group: 'On screen', name: 'Banner', options: [['text', 'Text', 'Welcome to our service']] },
-    { id: 'logo', group: 'On screen', name: 'Logo', options: [['corner', 'Corner (top-left, top-right, bottom-left, bottom-right)', 'top-right']] },
-    { id: 'clock', group: 'On screen', name: 'Clock' },
-    { id: 'countdown', group: 'On screen', name: 'Countdown', options: [['minutes', 'Minutes', '5'], ['label', 'Label', 'Service starts in']] },
+    // place = where it sits by default: centre point as % of the screen, and size (1 = normal)
+    { id: 'countdown', group: 'On screen', name: 'Countdown', options: [['minutes', 'Minutes', '5'], ['label', 'Label', 'Service starts in']], place: { x: 50, y: 13, size: 1 } },
+    { id: 'clock', group: 'On screen', name: 'Clock', place: { x: 8, y: 7, size: 1 } },
+    { id: 'logo', group: 'On screen', name: 'Logo', place: { x: 91, y: 10, size: 1 } },
+    { id: 'note', group: 'On screen', name: 'Text note', options: [['text', 'Text', 'Please silence your phones']], place: { x: 50, y: 90, size: 1 } },
+    { id: 'live', group: 'On screen', name: 'LIVE badge', place: { x: 93, y: 92, size: 1 } },
   ];
   S.filterById = (id) => S.FILTERS.find((f) => f.id === id);
+
+  const num = (v, d) => (v === '' || v == null || !isFinite(+v) ? d : +v);
+  const CORNERS = { 'top-left': [9, 10], 'top-right': [91, 10], 'bottom-left': [9, 90], 'bottom-right': [91, 90] };
+  /** Where a placeable filter sits: { x, y } centre in % of the screen and its size. */
+  S.placeOf = (options, id) => {
+    const d = S.filterById(id)?.place || { x: 50, y: 50, size: 1 };
+    const o = options?.[id] || {};
+    const old = CORNERS[o.corner]; // logos saved before positions existed
+    return { x: num(o.x, old ? old[0] : d.x), y: num(o.y, old ? old[1] : d.y), size: num(o.size, d.size) };
+  };
+  function place(node, id, options) {
+    const p = S.placeOf(options, id);
+    node.style.left = p.x + '%';
+    node.style.top = p.y + '%';
+    node.style.transform = `translate(-50%, -50%) scale(${p.size})`;
+  }
+  // Moving or resizing should not restart the animations, so position is left out of the cache key.
+  const withoutPlace = (options) => Object.fromEntries(Object.entries(options || {}).map(([k, v]) => {
+    const { x, y, size, ...rest } = v || {};
+    return [k, rest];
+  }));
 
   /** CSS filter string for the background/media layers from the active colour filters. */
   S.filterCss = (active) => (active || []).map((id) => S.filterById(id)?.css).filter(Boolean).join(' ') || '';
@@ -179,8 +219,11 @@
    * Re-renders only when the filter set changes, so animations keep running between slides.
    */
   S.renderFilters = function (host, f, { still = false } = {}) {
-    const key = f && f.active && f.active.length ? JSON.stringify([f.active, f.options, f.endsAt]) : '';
-    if (host._fx === key) return;
+    const key = f && f.active && f.active.length ? JSON.stringify([f.active, withoutPlace(f.options), f.endsAt]) : '';
+    if (host._fx === key) {
+      if (key) host.querySelectorAll(':scope > .sl-fx > [data-place]').forEach((n) => place(n, n.dataset.place, f.options));
+      return;
+    }
     host._fx = key;
     host.querySelectorAll(':scope > .sl-fx, :scope > .sl-fx-under').forEach((x) => { x._stop?.(); x.remove(); });
     // colour filters tint the background and media, not the text
@@ -200,11 +243,22 @@
     for (const id of f.active) {
       const def = S.filterById(id);
       if (!def) continue;
+      if (def.place) {
+        let n;
+        if (id === 'logo') { n = el('div', 'fx-logo'); n.innerHTML = '<img src="logo.png" alt="">'; }
+        else if (id === 'note') { n = el('div', 'fx-note'); n.textContent = opt(f.options, id, 'text'); }
+        else if (id === 'live') { n = el('div', 'fx-live'); n.innerHTML = '<i></i>LIVE'; }
+        else n = ticking(id, f, still);
+        n.dataset.place = id;
+        place(n, id, f.options);
+        fx.append(n);
+        continue;
+      }
       switch (id) {
-        case 'vignette': fx.append(el('div', 'fx-vignette')); break;
-        case 'rays': fx.append(el('div', 'fx-rays')); break;
-        case 'grain': fx.append(el('div', 'fx-grain')); break;
-        case 'snow': case 'rain': case 'bokeh': fx.append(particles(id, still)); break;
+        case 'vignette': case 'rays': case 'grain': case 'leak': case 'fog': case 'spotlight': case 'letterbox':
+          fx.append(el('div', 'fx-' + id)); break;
+        case 'snow': case 'rain': case 'bokeh': case 'confetti': case 'fireflies': case 'stars': case 'petals': case 'embers':
+          fx.append(particles(id, still)); break;
         case 'lowerThird': {
           const b = el('div', 'fx-lower');
           b.innerHTML = `<b>${S.esc(opt(f.options, id, 'name'))}</b><span>${S.esc(opt(f.options, id, 'role'))}</span>`;
@@ -212,13 +266,6 @@
           break;
         }
         case 'banner': { const b = el('div', 'fx-banner'); b.textContent = opt(f.options, id, 'text'); fx.append(b); break; }
-        case 'logo': {
-          const b = el('div', 'fx-logo fx-' + (opt(f.options, id, 'corner') || 'top-right').replace(/[^a-z-]/g, ''));
-          b.innerHTML = '<img src="logo.png" alt="">';
-          fx.append(b);
-          break;
-        }
-        case 'clock': case 'countdown': fx.append(ticking(id, f, still)); break;
       }
     }
     host.append(fx);
@@ -253,49 +300,104 @@
     return d;
   }
 
-  /** Snow, rain and bokeh drawn on a canvas sized to the stage. */
+  /** Animated particle effects drawn on a canvas sized to the stage. */
+  const CONFETTI = ['#f5c542', '#e8553d', '#4cb5f5', '#6fd17a', '#c77dff', '#ff8fb1'];
+  const COUNT = { snow: 140, rain: 180, bokeh: 28, confetti: 120, fireflies: 40, stars: 130, petals: 45, embers: 90 };
   function particles(kind, still) {
     const c = el('canvas', 'fx-canvas');
     const ctx = c.getContext('2d');
     let parts = [], raf = 0, W = 0, H = 0;
     const rnd = (a, b) => a + Math.random() * (b - a);
+    const spawn = (q, fresh) => {
+      q.x = rnd(0, W); q.y = fresh ? rnd(0, H) : (kind === 'embers' ? H + 5 : -10);
+      q.d = rnd(-.5, .5); q.a = rnd(.25, .8); q.p = rnd(0, Math.PI * 2);
+      q.rot = rnd(0, Math.PI * 2); q.rs = rnd(-.06, .06); q.c = CONFETTI[(Math.random() * CONFETTI.length) | 0];
+      q.r = {
+        snow: rnd(.003, .009), rain: rnd(.012, .03), bokeh: rnd(.03, .09), confetti: rnd(.006, .013),
+        fireflies: rnd(.006, .014), stars: rnd(.0012, .0035), petals: rnd(.008, .016), embers: rnd(.0015, .004),
+      }[kind] * H;
+      q.v = {
+        snow: rnd(.0006, .0018), rain: rnd(.012, .02), bokeh: rnd(.0002, .0006), confetti: rnd(.0018, .0045),
+        fireflies: rnd(.0003, .0008), stars: 0, petals: rnd(.0008, .0018), embers: rnd(.0012, .003),
+      }[kind] * H;
+      q.tw = rnd(600, 1800);
+      return q;
+    };
     const make = () => {
       const r = c.getBoundingClientRect();
       W = c.width = Math.max(1, Math.round(r.width * Math.min(devicePixelRatio, 1.5)));
       H = c.height = Math.max(1, Math.round(r.height * Math.min(devicePixelRatio, 1.5)));
-      const n = kind === 'snow' ? 140 : kind === 'rain' ? 180 : 28;
-      parts = Array.from({ length: n }, () => ({
-        x: rnd(0, W), y: rnd(0, H),
-        r: kind === 'snow' ? rnd(.003, .009) * H : kind === 'bokeh' ? rnd(.03, .09) * H : rnd(.012, .03) * H,
-        v: kind === 'snow' ? rnd(.0006, .0018) * H : kind === 'rain' ? rnd(.012, .02) * H : rnd(.0002, .0006) * H,
-        d: rnd(-.5, .5), a: rnd(.25, .8), p: rnd(0, Math.PI * 2),
-      }));
+      parts = Array.from({ length: COUNT[kind] }, () => spawn({}, true));
+    };
+    const glow = (x, y, r, inner, outer) => {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, inner); g.addColorStop(1, outer);
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
     };
     const frame = (tm) => {
       if (!c.isConnected) return;
       if (!W) make();
       ctx.clearRect(0, 0, W, H);
       for (const q of parts) {
-        if (kind === 'snow') {
-          q.y += q.v; q.x += Math.sin(tm / 1400 + q.p) * .4 + q.d * .2;
-          ctx.globalAlpha = q.a; ctx.fillStyle = '#fff';
-          ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2); ctx.fill();
-        } else if (kind === 'rain') {
-          q.y += q.v; q.x += q.v * .12;
-          ctx.globalAlpha = q.a * .5; ctx.strokeStyle = '#cfe0ff'; ctx.lineWidth = Math.max(1, H / 900);
-          ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.r * .12, q.y - q.r); ctx.stroke();
-        } else {
-          q.y -= q.v; q.x += Math.sin(tm / 3000 + q.p) * .3;
-          const g = ctx.createRadialGradient(q.x, q.y, 0, q.x, q.y, q.r);
-          const a = q.a * (.35 + .25 * Math.sin(tm / 1600 + q.p));
-          g.addColorStop(0, `rgba(255, 210, 130, ${a})`); g.addColorStop(1, 'rgba(255, 190, 90, 0)');
-          ctx.globalAlpha = 1; ctx.fillStyle = g;
-          ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = 1;
+        switch (kind) {
+          case 'snow':
+            q.y += q.v; q.x += Math.sin(tm / 1400 + q.p) * .4 + q.d * .2;
+            ctx.globalAlpha = q.a; ctx.fillStyle = '#fff';
+            ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2); ctx.fill();
+            break;
+          case 'rain':
+            q.y += q.v; q.x += q.v * .12;
+            ctx.globalAlpha = q.a * .5; ctx.strokeStyle = '#cfe0ff'; ctx.lineWidth = Math.max(1, H / 900);
+            ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(q.x - q.r * .12, q.y - q.r); ctx.stroke();
+            break;
+          case 'bokeh': {
+            q.y -= q.v; q.x += Math.sin(tm / 3000 + q.p) * .3;
+            const a = q.a * (.35 + .25 * Math.sin(tm / 1600 + q.p));
+            glow(q.x, q.y, q.r, `rgba(255, 210, 130, ${a})`, 'rgba(255, 190, 90, 0)');
+            break;
+          }
+          case 'confetti':
+            q.y += q.v; q.x += Math.sin(tm / 900 + q.p) * .8; q.rot += q.rs;
+            ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot);
+            ctx.scale(1, Math.abs(Math.sin(tm / 400 + q.p)) * .8 + .2);
+            ctx.globalAlpha = .9; ctx.fillStyle = q.c; ctx.fillRect(-q.r, -q.r * .45, q.r * 2, q.r * .9);
+            ctx.restore();
+            break;
+          case 'fireflies': {
+            q.x += Math.cos(tm / 2300 + q.p) * q.v * 1.6 + q.d * .15;
+            q.y += Math.sin(tm / 1900 + q.p * 1.3) * q.v * 1.6;
+            const a = Math.max(0, Math.sin(tm / q.tw + q.p)) * .9;
+            glow(q.x, q.y, q.r * 2.2, `rgba(220, 255, 140, ${a})`, 'rgba(180, 255, 90, 0)');
+            break;
+          }
+          case 'stars': {
+            const a = q.a * (.45 + .55 * Math.sin(tm / q.tw + q.p));
+            ctx.globalAlpha = Math.max(0, a); ctx.fillStyle = '#fffbe8';
+            ctx.beginPath(); ctx.arc(q.x, q.y, q.r, 0, Math.PI * 2); ctx.fill();
+            if (q.r > H * .003) { ctx.globalAlpha = Math.max(0, a) * .5; ctx.fillRect(q.x - q.r * 3, q.y - q.r * .2, q.r * 6, q.r * .4); ctx.fillRect(q.x - q.r * .2, q.y - q.r * 3, q.r * .4, q.r * 6); }
+            break;
+          }
+          case 'petals':
+            q.y += q.v; q.x += Math.sin(tm / 1700 + q.p) * .9 + .25; q.rot += q.rs * .5;
+            ctx.save(); ctx.translate(q.x, q.y); ctx.rotate(q.rot);
+            ctx.globalAlpha = .85; ctx.fillStyle = q.p > Math.PI ? '#ffb3c8' : '#ffd1dc';
+            ctx.beginPath(); ctx.ellipse(0, 0, q.r, q.r * .55, 0, 0, Math.PI * 2); ctx.fill();
+            ctx.restore();
+            break;
+          case 'embers': {
+            q.y -= q.v; q.x += Math.sin(tm / 700 + q.p) * .5 + q.d * .3;
+            const life = Math.min(1, q.y / H + .15);
+            const a = q.a * life * (.6 + .4 * Math.sin(tm / 120 + q.p));
+            glow(q.x, q.y, q.r * 2.5, `rgba(255, 170, 60, ${Math.max(0, a)})`, 'rgba(255, 80, 20, 0)');
+            break;
+          }
         }
-        if (q.y > H + q.r) { q.y = -q.r; q.x = rnd(0, W); }
-        if (q.y < -q.r) { q.y = H + q.r; q.x = rnd(0, W); }
-        if (q.x > W + q.r) q.x = -q.r;
-        if (q.x < -q.r) q.x = W + q.r;
+        if (q.y > H + q.r * 3 && kind !== 'embers' && kind !== 'bokeh') spawn(q, false);
+        if (q.y < -q.r * 3) { if (kind === 'embers' || kind === 'bokeh') { spawn(q, false); q.y = H + q.r; } else q.y = H + q.r; }
+        if (q.x > W + q.r * 3) q.x = -q.r * 2;
+        if (q.x < -q.r * 3) q.x = W + q.r * 2;
       }
       if (!still) raf = requestAnimationFrame(frame);
     };

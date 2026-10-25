@@ -21,6 +21,10 @@ use tauri::{
 
 const DOCS: &[&str] = &["songs", "media", "groups", "settings", "schedule", "services"];
 const PORTABLE_DIR: &str = "SlidesForeverData";
+/// Same flags as the windows in tauri.conf.json (all windows share one WebView2 engine, so they must match).
+/// They stop WebView2 pausing a window it thinks is covered, which made the projector blink off
+/// when the operator clicked the taskbar or switched apps.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,CalculateNativeWinOcclusion --disable-backgrounding-occluded-windows --disable-renderer-backgrounding --disable-background-timer-throttling";
 
 struct AppState {
     /// The user's library folder: songs.json, media.json, settings.json, schedule.json, slides/, bibles/
@@ -651,6 +655,7 @@ async fn open_outputs(app: AppHandle, state: State<'_, AppState>, ids: Vec<Strin
         let win = match app.get_webview_window(&label) {
             Some(w) => w,
             None => WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("output.html".into()))
+                .additional_browser_args(BROWSER_ARGS)
                 .title("Slides Forever — Live Output")
                 .initialization_script(format!("window.__OUT = {{ primary: {primary} }};"))
                 .decorations(false)
@@ -706,6 +711,7 @@ async fn identify_displays(app: AppHandle) -> Result<(), String> {
         }
         let size = (260.0 * d.scale) as u32;
         let w = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("identify.html".into()))
+            .additional_browser_args(BROWSER_ARGS)
             .initialization_script(format!(
                 "window.__IDENT = {};",
                 serde_json::json!({"number": d.number, "name": d.name, "w": d.width, "h": d.height})

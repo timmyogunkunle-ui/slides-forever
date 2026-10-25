@@ -307,6 +307,22 @@ fn find_book(bible: &Bible, raw: &str) -> Option<usize> {
     None
 }
 
+/// A query that is only a book name, e.g. "2 Chronicles", "II Kings", "ruth", "1 cor".
+/// Very short single words ("so", "is") are left to the keyword search.
+fn book_only(bible: &Bible, q: &str) -> Option<usize> {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = RE.get_or_init(|| Regex::new(r"(?i)^\s*((?:[1-3]|i{1,3})\s*)?[a-z][a-z .]*$").unwrap());
+    if !re.is_match(q) {
+        return None;
+    }
+    let n = norm(q.trim_end_matches('.'));
+    let numbered = n.starts_with(|c: char| c.is_ascii_digit());
+    if n.len() < 3 && !numbered {
+        return None;
+    }
+    find_book(bible, q)
+}
+
 fn ref_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
@@ -342,6 +358,12 @@ pub fn search(bible: &Bible, query: &str) -> SearchResult {
             let title = format!("{} {}", bible.books[book].name, ch);
             return SearchResult { kind: "reference", title, verses, selected };
         }
+    }
+    // Just a book name ("2 Chronicles", "ruth", "1 cor"): open chapter 1 of that book.
+    if let Some(book) = book_only(bible, q) {
+        let verses = chapter(bible, book, 1);
+        let title = format!("{} 1", bible.books[book].name);
+        return SearchResult { kind: "reference", title, verses, selected: vec![] };
     }
     // Keyword search: every word must appear (in any order).
     let words: Vec<String> = q.to_lowercase().split_whitespace().map(|w| w.to_string()).collect();
@@ -393,6 +415,20 @@ mod tests {
         assert_eq!(search(&b, "1john 1:9").title, "1 John 1");
         assert_eq!(search(&b, "II Kings 2:11").title, "2 Kings 2");
         assert_eq!(search(&b, "phil 4:13").title, "Philippians 4");
+    }
+
+    #[test]
+    fn book_names_alone() {
+        let b = kjv();
+        for (q, title) in [("2 chronicles", "2 Chronicles 1"), ("II Chronicles", "2 Chronicles 1"), ("2chron", "2 Chronicles 1"),
+                           ("ruth", "Ruth 1"), ("1 cor", "1 Corinthians 1"), ("Song of Solomon", "Song of Solomon 1"), ("rev", "Revelation 1")] {
+            let r = search(&b, q);
+            assert_eq!((r.kind, r.title.as_str()), ("reference", title), "query {q:?}");
+            assert!(!r.verses.is_empty());
+        }
+        // ordinary words still search the text
+        assert_eq!(search(&b, "love one another").kind, "text");
+        assert_eq!(search(&b, "so").kind, "text");
     }
 
     #[test]

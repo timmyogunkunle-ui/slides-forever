@@ -22,6 +22,7 @@
     videoEnd: 'hold',
     copyMedia: true,
     filters: { active: [], options: {}, endsAt: null },
+    layout: null,
     seeded: false,
     theme: 'studio',
     uiVersion: 2,
@@ -1877,7 +1878,7 @@
       card.tabIndex = 0;
       const sl = document.createElement('div');
       card.append(sl);
-      card.insertAdjacentHTML('beforeend', `${f.options ? `<button class="icon-btn fset" data-set="${f.id}" title="Change what it shows">${S.icon('gear')}</button>` : ''}
+      card.insertAdjacentHTML('beforeend', `${f.options || f.place ? `<button class="icon-btn fset" data-set="${f.id}" title="${f.place ? 'Move, resize or change it' : 'Change what it shows'}">${S.icon('gear')}</button>` : ''}
         <span class="fname"><span>${esc(f.name)}</span>${filterOn(f.id) ? '<i>On</i>' : ''}</span>${f.hint ? `<small>${esc(f.hint)}</small>` : ''}`);
       host.querySelector(`[data-group="${f.group}"]`).append(card);
       S.renderSlide(sl, FILTER_SAMPLE, { thumb: true, style: st.settings.style });
@@ -1896,7 +1897,7 @@
     const f = S.filterById(id);
     if (filterOn(id)) return setFilters(st.settings.filters.active.filter((x) => x !== id));
     // Text filters ask for their words the first time.
-    if (f.options && !st.settings.filters.options[id] && id !== 'logo') return openFilterSettings(id);
+    if (f.options && !st.settings.filters.options[id]) return openFilterSettings(id);
     if (id === 'countdown') startCountdown();
     st.hideFilters = false;
     setFilters([...st.settings.filters.active, id]);
@@ -1907,22 +1908,123 @@
     st.settings.filters.endsAt = Date.now() + mins * 60000;
   }
 
-  let editingFilter = null;
+  let editingFilter = null, filterSaved = false, filterBefore = null;
+  const filterDraft = () => {
+    const vals = {};
+    $$('#filterFields input').forEach((i) => { vals[i.name] = i.value.trim(); });
+    return vals;
+  };
   function openFilterSettings(id) {
     const f = S.filterById(id);
     editingFilter = id;
+    filterSaved = false;
+    filterBefore = st.settings.filters.options[id];
     const vals = st.settings.filters.options[id] || {};
     $('#filterDlgTitle').textContent = f.name;
-    $('#filterFields').innerHTML = f.options.map(([key, label, example]) =>
-      `<label class="field"><span>${esc(label)}</span><input name="${key}" value="${esc(vals[key] ?? example)}" placeholder="${esc(example)}" /></label>`).join('');
+    const p = S.placeOf(st.settings.filters.options, id);
+    $('#filterFields').innerHTML = (f.options || []).map(([key, label, example]) =>
+      `<label class="field"><span>${esc(label)}</span><input name="${key}" value="${esc(vals[key] ?? example)}" placeholder="${esc(example)}" /></label>`).join('')
+      + (f.place ? `<div class="field"><span>Position and size: drag it where you want it</span>
+        <div class="place-stage" title="Drag to move. Scroll to resize."></div>
+        <div class="place-row">
+          <button type="button" class="btn sm" data-pos="top">Top</button>
+          <button type="button" class="btn sm" data-pos="middle">Centre</button>
+          <button type="button" class="btn sm" data-pos="bottom">Bottom</button>
+          <button type="button" class="btn sm ghost" data-pos="reset">Reset</button>
+          <label class="place-size">Size <input type="range" name="size" min="0.4" max="3" step="0.05" value="${p.size}" /><output>${Math.round(p.size * 100)}%</output></label>
+        </div>
+        <input type="hidden" name="x" value="${p.x}" /><input type="hidden" name="y" value="${p.y}" />
+      </div>` : '');
+    if (f.place) setupPlacer(id);
     $('#filterDialog').showModal();
-    setTimeout(() => $('#filterFields input')?.select(), 30);
+    setTimeout(() => $('#filterFields input:not([type=hidden]):not([type=range])')?.select(), 30);
   }
+
+  /** The drag-to-place mini screen in the filter dialog. Moves the live item too when it's already on. */
+  function setupPlacer(id) {
+    const stage = $('#filterFields .place-stage');
+    const inp = (n) => $(`#filterFields input[name=${n}]`);
+    const slide = st.live?.slides?.[st.live.index] || FILTER_SAMPLE;
+    S.renderSlide(stage, slide, { thumb: true, style: st.settings.style });
+    stage._fx = null;
+    let raf = 0;
+    const draw = () => {
+      const options = { ...st.settings.filters.options, [id]: filterDraft() };
+      S.renderFilters(stage, { active: [id], options, endsAt: st.settings.filters.endsAt || Date.now() + 5 * 60000 });
+      $('#filterFields .place-size output').textContent = Math.round(+inp('size').value * 100) + '%';
+      if (filterOn(id) && !raf) {
+        raf = setTimeout(() => {
+          raf = 0;
+          if (!$('#filterDialog').open || filterSaved) return; // closed before this frame: don't undo the reset
+          const { x, y, size } = filterDraft();
+          st.settings.filters.options = { ...st.settings.filters.options, [id]: { ...(st.settings.filters.options[id] || {}), x, y, size } };
+          pushLive();
+        }, 30);
+      }
+    };
+    const item = () => stage.querySelector('[data-place]');
+    // keep the whole item on screen
+    const set = (x, y) => {
+      const r = stage.getBoundingClientRect(), b = item()?.getBoundingClientRect();
+      const ok = b && b.width > 0 && r.width > 0;
+      const hw = ok ? Math.min(50, (b.width / 2 / r.width) * 100) : 8, hh = ok ? Math.min(50, (b.height / 2 / r.height) * 100) : 8;
+      inp('x').value = Math.round(Math.max(hw, Math.min(100 - hw, x)) * 10) / 10;
+      inp('y').value = Math.round(Math.max(hh, Math.min(100 - hh, y)) * 10) / 10;
+      draw();
+    };
+    let grab = null;
+    stage.addEventListener('pointerdown', (e) => {
+      const r = stage.getBoundingClientRect(), b = item()?.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * 100, py = ((e.clientY - r.top) / r.height) * 100;
+      const onItem = b && e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom;
+      // grabbing the item keeps the offset; clicking elsewhere jumps it there
+      grab = onItem ? { dx: +inp('x').value - px, dy: +inp('y').value - py } : { dx: 0, dy: 0 };
+      stage.setPointerCapture(e.pointerId);
+      stage.classList.add('dragging');
+      set(px + grab.dx, py + grab.dy);
+    });
+    stage.addEventListener('pointermove', (e) => {
+      if (!grab) return;
+      const r = stage.getBoundingClientRect();
+      set(((e.clientX - r.left) / r.width) * 100 + grab.dx, ((e.clientY - r.top) / r.height) * 100 + grab.dy);
+    });
+    const drop = () => { grab = null; stage.classList.remove('dragging'); };
+    stage.addEventListener('pointerup', drop);
+    stage.addEventListener('pointercancel', drop);
+    stage.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const s = inp('size');
+      s.value = Math.max(0.4, Math.min(3, +s.value + (e.deltaY < 0 ? 0.05 : -0.05)));
+      set(+inp('x').value, +inp('y').value);
+    }, { passive: false });
+    $('#filterFields .place-row').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-pos]');
+      if (!b) return;
+      const d = S.filterById(id).place;
+      if (b.dataset.pos === 'reset') { inp('size').value = d.size; inp('x').value = d.x; inp('y').value = d.y; draw(); return; }
+      set(50, { top: 0, middle: 50, bottom: 100 }[b.dataset.pos]);
+    });
+    $('#filterFields').oninput = () => set(+inp('x').value, +inp('y').value);
+    requestAnimationFrame(draw);
+  }
+  // Closing without saving puts a dragged item back where it was.
+  const undoFilterDraft = () => {
+    $('#filterFields').oninput = null;
+    if (filterSaved || !editingFilter) return;
+    filterSaved = true; // only once
+    const o = { ...st.settings.filters.options };
+    if (filterBefore) o[editingFilter] = filterBefore; else delete o[editingFilter];
+    st.settings.filters.options = o;
+    pushLive();
+  };
+  $("#filterDialog").addEventListener("close", undoFilterDraft);
+  $("#filterDialog").addEventListener("cancel", undoFilterDraft);
+  $("#filterDialog").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) undoFilterDraft(); });
   $('#filterForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const id = editingFilter;
-    const vals = {};
-    $$('#filterFields input').forEach((i) => { vals[i.name] = i.value.trim(); });
+    filterSaved = true;
+    const vals = filterDraft();
     st.settings.filters.options = { ...st.settings.filters.options, [id]: vals };
     if (id === 'countdown') startCountdown();
     $('#filterDialog').close();
@@ -1944,6 +2046,73 @@
   $('#btnFiltersOff').onclick = () => setFilters([]);
   $('#btnLayerFx').onclick = () => toggleLayer('hideFilters');
 
+  // ---------- resizable layout ----------
+  // Drag the lines between Service | Preview | Live, and above the library. Double-click a line to reset it.
+  const LAYOUT = {
+    svc: { min: 170, max: 420, def: 250 },
+    live: { min: 320, def: null },
+    lib: { min: 150, def: null },
+  };
+  function layoutLimits() {
+    const W = innerWidth, H = innerHeight;
+    const svc = Math.min(LAYOUT.svc.max, Math.max(LAYOUT.svc.min, W * 0.3));
+    return {
+      svc: [LAYOUT.svc.min, Math.max(LAYOUT.svc.min, Math.min(LAYOUT.svc.max, W - 2 * 300))],
+      live: [LAYOUT.live.min, Math.max(LAYOUT.live.min, W - (st.settings.layout?.svc || svc) - 280)],
+      lib: [LAYOUT.lib.min, Math.max(LAYOUT.lib.min, H - 52 - 280)],
+    };
+  }
+  function applyLayout() {
+    const L = st.settings.layout || {};
+    const lim = layoutLimits();
+    const root = document.documentElement.style;
+    const clamp = (v, [a, b]) => Math.round(Math.max(a, Math.min(b, v)));
+    if (L.svc) root.setProperty('--col-svc', clamp(L.svc, lim.svc) + 'px'); else root.removeProperty('--col-svc');
+    if (L.live) root.setProperty('--col-live', clamp(L.live, lim.live) + 'px'); else root.removeProperty('--col-live');
+    if (L.lib) root.setProperty('--lib-h', clamp(L.lib, lim.lib) + 'px'); else root.removeProperty('--lib-h');
+  }
+  function setupSplitters() {
+    const make = (parent, cls, key, measure) => {
+      const s = document.createElement('div');
+      s.className = 'splitter ' + cls;
+      s.title = 'Drag to resize. Double-click to reset.';
+      parent.append(s);
+      s.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        s.setPointerCapture(e.pointerId);
+        document.body.classList.add('resizing', cls === 'split-row' ? 'resizing-row' : 'resizing-col');
+        s.classList.add('active');
+        const move = (ev) => {
+          st.settings.layout = { ...(st.settings.layout || {}), [key]: measure(ev) };
+          applyLayout();
+        };
+        const up = () => {
+          s.removeEventListener('pointermove', move);
+          s.removeEventListener('pointerup', up);
+          s.removeEventListener('pointercancel', up);
+          document.body.classList.remove('resizing', 'resizing-row', 'resizing-col');
+          s.classList.remove('active');
+          save('settings');
+        };
+        s.addEventListener('pointermove', move);
+        s.addEventListener('pointerup', up);
+        s.addEventListener('pointercancel', up);
+      });
+      s.addEventListener('dblclick', () => {
+        const L = { ...(st.settings.layout || {}) };
+        delete L[key];
+        st.settings.layout = L;
+        applyLayout();
+        save('settings');
+      });
+    };
+    make($('.schedule-panel'), 'split-col split-right', 'svc', (e) => e.clientX);
+    make($('#livePanel'), 'split-col split-left', 'live', (e) => innerWidth - e.clientX);
+    make($('.library'), 'split-row', 'lib', (e) => innerHeight - e.clientY);
+    let t = 0;
+    addEventListener('resize', () => { cancelAnimationFrame(t); t = requestAnimationFrame(applyLayout); });
+  }
+
   // ---------- quick search (Ctrl+K) ----------
   // One box for everything: songs, verses, media, slide groups, saved services and common actions.
   const quick = { results: [], sel: 0, seq: 0 };
@@ -1958,7 +2127,8 @@
     { label: 'Open a saved service', icon: 'folder', run: () => $('#btnServices').click() },
     { label: 'Settings', icon: 'sliders', run: () => $('#btnSettings').click() },
   ];
-  const looksLikeRef = (q) => /^\s*([1-3]|i{1,3})?\s*[a-z][a-z .]*\s*\d+/i.test(q);
+  // A reference (John 3:16) or a book on its own (2 Chronicles): the Bible engine decides which.
+  const looksLikeRef = (q) => /^\s*([1-3]|i{1,3})?\s*[a-z][a-z .]*(\s*\d+.*)?$/i.test(q) && q.replace(/\s/g, '').length >= 3;
 
   function openQuick() {
     const d = $('#quickDialog');
@@ -2438,6 +2608,8 @@
       if (!settings.uiVersion) { st.settings.theme = 'studio'; st.settings.uiVersion = 2; save('settings'); }
     }
     applyTheme();
+    applyLayout();
+    setupSplitters();
     if (st.settings.outputDisplay && !st.settings.outputDisplays.length) st.settings.outputDisplays = [st.settings.outputDisplay];
     delete st.settings.outputDisplay;
     $('#tickerText').value = st.settings.ticker.text || '';
