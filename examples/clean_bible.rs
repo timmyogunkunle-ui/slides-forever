@@ -126,7 +126,8 @@ fn main() {
         i += 1;
     }
     let small = ["of", "the", "and", "to", "in", "a", "an", "for", "on", "at", "by", "with", "from", "his", "her", "their", "is", "are"];
-    let lead_num = Regex::new(r"^[^\w“‘\x22(\[]*([0-9]{1,3})([A-Za-z“‘\x22].*)?$").unwrap();
+    // verse/chapter numbers, also with scan debris after them ("25/", "7.")
+    let lead_num = Regex::new(r"^[^\w“‘\x22(\[]*([0-9]{1,3})[/.:,|]?([A-Za-z“‘\x22].*)?$").unwrap();
     let mut toks: Vec<Tok> = vec![];
     let mut prev_end_punct = true;
     for (li, l) in lines.iter().enumerate() {
@@ -152,6 +153,7 @@ fn main() {
                 }
                 continue;
             }
+            if w == "|" { toks.push(Tok { raw: "I".into(), id: it.id("i"), marker: None, heading, line: li }); continue; }
             if n.is_empty() {
                 // stray symbols from garbled verse numbers; keep real punctuation-only tokens like "—"
                 if w.chars().any(|c| matches!(c, '—' | '–')) { toks.push(Tok { raw: w.to_string(), id: u32::MAX, marker: None, heading, line: li }); }
@@ -374,12 +376,193 @@ fn main() {
     let lord = Regex::new(r"^L[oO0][rRnN][dDpPb]$").unwrap();
     let mut per_verse: Vec<Vec<usize>> = vec![vec![]; verses.len()];
     for o in 0..no { if !junk[o] { if let Some(v) = vof[o] { per_verse[v].push(o); } } }
+
+    // ---- 4b. repair pass: move whole scanned lines to a weak verse nearby when they clearly belong there ----
+    // Compare by word stem (first 4 letters: rich/richer, wealth/wealthy) against both guide Bibles,
+    // since the scanned translation words things its own way.
+    let stem = |w: u32| -> String { it.words[w as usize].chars().take(4).collect() };
+    let second: Vec<Vec<String>> = {
+        let other = if refname == "KJV" { "BSB" } else { "KJV" };
+        let o = load_ref(other);
+        let mut out = vec![];
+        for b in o["books"].as_array().unwrap() { for c in b["chapters"].as_array().unwrap() { for v in c["verses"].as_array().unwrap() {
+            out.push(v["text"].as_str().unwrap().split_whitespace().map(norm).filter(|n| n.len() > 3).map(|n| n.chars().take(4).collect()).collect());
+        } } }
+        out
+    };
+    let long_words = |vi: usize| -> std::collections::HashSet<String> {
+        let mut s: std::collections::HashSet<String> = ref_ids[verses[vi].start..verses[vi].end].iter().copied().filter(|&w| it.words[w as usize].len() > 3).map(stem).collect();
+        if second.len() == verses.len() { s.extend(second[vi].iter().cloned()); }
+        s
+    };
+    let overlap = |ws: &[usize], set: &std::collections::HashSet<String>| -> f64 {
+        let lw: Vec<String> = ws.iter().map(|&o| oids[o]).filter(|&w| it.words[w as usize].len() > 3).map(stem).collect();
+        if lw.is_empty() { 0.0 } else { lw.iter().filter(|w| set.contains(*w)).count() as f64 / lw.len() as f64 }
+    };
+    let cover = |ws: &[usize], set: &std::collections::HashSet<String>| -> f64 {
+        if set.is_empty() { return 1.0; }
+        let have: std::collections::HashSet<String> = ws.iter().map(|&o| oids[o]).filter(|&w| it.words[w as usize].len() > 3).map(stem).collect();
+        set.iter().filter(|w| have.contains(*w)).count() as f64 / set.len() as f64
+    };
+    let mut moved_lines = 0;
+    for _round in 0..3 {
+        for vi in 0..verses.len() {
+            let target = long_words(vi);
+            if target.len() < 2 || cover(&per_verse[vi], &target) >= 0.7 { continue; }
+            // candidate lines: pieces of verses up to 6 away, and nearby dropped text
+            let lo = vi.saturating_sub(6);
+            let hi = (vi + 6).min(verses.len() - 1);
+            let mut take: Vec<(usize, Vec<usize>)> = vec![];
+            for nv in lo..=hi {
+                if nv == vi || verses[nv].book != verses[vi].book { continue; }
+                let mut groups: Vec<Vec<usize>> = vec![];
+                for &o in &per_verse[nv] {
+                    let l = toks[opos[o]].line;
+                    if groups.last().map(|g: &Vec<usize>| toks[opos[*g.last().unwrap()]].line == l && o - g.last().unwrap() < 30).unwrap_or(false) { groups.last_mut().unwrap().push(o); } else { groups.push(vec![o]); }
+                }
+                let own = long_words(nv);
+                for g in groups {
+                    // one-word lines only when the word is long and clearly this verse's ("wealthy.")
+                    if g.len() < 2 && (g.len() == 0 || it.words[oids[g[0]] as usize].len() < 5) { continue; }
+                    let to_me = overlap(&g, &target);
+                    let to_them = overlap(&g, &own);
+                    if std::env::var("DBG2").ok().as_deref() == Some(&format!("{}:{}:{}", verses[vi].book, verses[vi].chapter, verses[vi].verse)) {
+                        eprintln!("DBG2 from {}:{} me={to_me:.2} them={to_them:.2} cover={:.2} | {}", verses[nv].chapter, verses[nv].verse, cover(&per_verse[vi], &target), g.iter().map(|&o| toks[opos[o]].raw.as_str()).collect::<Vec<_>>().join(" "));
+                    }
+                    // must clearly be this verse's words and clearly not the current verse's
+                    if to_me >= 0.5 && to_me - to_them >= 0.3 { take.push((nv, g)); }
+                }
+            }
+            // every line that clearly belongs here comes over
+            for (nv, g) in take {
+                per_verse[nv].retain(|o| !g.contains(o));
+                per_verse[vi].extend(g);
+                moved_lines += 1;
+            }
+            per_verse[vi].sort();
+        }
+    }
+    eprintln!("lines moved to the right verse: {moved_lines}");
+    // A lone word or two cut off from its verse ("up,") goes back to the end of the verse before,
+    // when that verse stops mid-sentence ("...so the Son of Man must be lifted").
+    let mut tail_moved = 0;
+    for vi in 1..verses.len() {
+        if verses[vi - 1].book != verses[vi].book || per_verse[vi].len() < 3 { continue; }
+        let target = long_words(vi);
+        let ws = per_verse[vi].clone();
+        let mut frags: Vec<Vec<usize>> = vec![];
+        for &o in &ws { if frags.last().map(|f: &Vec<usize>| o - f.last().unwrap() <= 30).unwrap_or(false) { frags.last_mut().unwrap().push(o); } else { frags.push(vec![o]); } }
+        if frags.len() < 2 { continue; }
+        for f in frags {
+            if f.len() > 2 || overlap(&f, &target) > 0.0 { continue; }
+            let prev_end = per_verse[vi - 1].last().map(|&o| toks[opos[o]].raw.clone()).unwrap_or_default();
+            if prev_end.is_empty() || prev_end.ends_with(['.', '?', '!', '"', '”', '’', '\'', ';', ':', ',']) { continue; }
+            per_verse[vi].retain(|o| !f.contains(o));
+            per_verse[vi - 1].extend(f);
+            tail_moved += 1;
+        }
+    }
+    // a short last line that comes after the verse's sentence has ended ("...through him. up,")
+    for vi in 1..verses.len() {
+        if verses[vi - 1].book != verses[vi].book || per_verse[vi].len() < 4 { continue; }
+        let ws = &per_verse[vi];
+        let last_line = toks[opos[*ws.last().unwrap()]].line;
+        let tail: Vec<usize> = ws.iter().rev().take_while(|&&o| toks[opos[o]].line == last_line).copied().collect::<Vec<_>>().into_iter().rev().collect();
+        if tail.len() > 2 || tail.len() == ws.len() { continue; }
+        let before = &toks[opos[ws[ws.len() - tail.len() - 1]]].raw;
+        let prev_end = per_verse[vi - 1].last().map(|&o| toks[opos[o]].raw.clone()).unwrap_or_default();
+        if before.ends_with(['.', '?', '!', '"', '”']) && !prev_end.is_empty() && !prev_end.ends_with(['.', '?', '!', '"', '”', '’', '\'', ';', ':', ',']) {
+            per_verse[vi].retain(|o| !tail.contains(o));
+            per_verse[vi - 1].extend(tail);
+            tail_moved += 1;
+        }
+    }
+    eprintln!("lone words put back: {tail_moved}");
+    // Stray lines from another verse inside this one (Psalm 24:9's "Lift up your heads" inside 23:6):
+    // move them to that verse when it is missing them, otherwise drop them.
+    let mut dropped_strays = 0;
+    for vi in 0..verses.len() {
+        let target = long_words(vi);
+        let mut groups: Vec<Vec<usize>> = vec![];
+        for &o in &per_verse[vi] {
+            let l = toks[opos[o]].line;
+            if groups.last().map(|g: &Vec<usize>| toks[opos[*g.last().unwrap()]].line == l && o - g.last().unwrap() < 30).unwrap_or(false) { groups.last_mut().unwrap().push(o); } else { groups.push(vec![o]); }
+        }
+        if groups.len() < 2 { continue; }
+        let lo = vi.saturating_sub(15);
+        let hi = (vi + 15).min(verses.len() - 1);
+        let mut dest: Vec<Option<usize>> = vec![None; groups.len()];
+        let mut stray = vec![false; groups.len()];
+        for (gi, g) in groups.iter().enumerate() {
+            let longn = g.iter().filter(|&&o| it.words[oids[o] as usize].len() > 3).count();
+            if longn >= 3 && overlap(g, &target) == 0.0 {
+                // the nearby verse it fits best; prefer one that is missing words
+                let best = (lo..=hi).filter(|&nv| nv != vi && verses[nv].book == verses[vi].book)
+                    .map(|nv| (overlap(g, &long_words(nv)) + if cover(&per_verse[nv], &long_words(nv)) < 0.7 { 0.2 } else { 0.0 }, nv))
+                    .fold((0.0, 0), |a, b| if b.0 > a.0 { b } else { a });
+                if best.0 >= 0.6 {
+                    stray[gi] = true;
+                    if cover(&per_verse[best.1], &long_words(best.1)) < 0.7 { dest[gi] = Some(best.1); }
+                }
+            }
+        }
+        // the line right after a stray that also shares nothing with this verse goes with it
+        for gi in 1..groups.len() { if stray[gi - 1] && !stray[gi] && overlap(&groups[gi], &target) == 0.0 && groups[gi].len() <= 6 { stray[gi] = true; dest[gi] = dest[gi - 1]; } }
+        if !stray.iter().any(|&s| s) || stray.iter().all(|&s| s) { continue; }
+        for (gi, g) in groups.iter().enumerate() {
+            if !stray[gi] { continue; }
+            per_verse[vi].retain(|o| !g.contains(o));
+            match dest[gi] { Some(nv) => { per_verse[nv].extend(g.iter().copied()); per_verse[nv].sort(); moved_lines += 1; } None => dropped_strays += 1 }
+        }
+    }
     let mut out_text: Vec<String> = vec![String::new(); verses.len()];
     let mut conf: Vec<f64> = vec![0.0; verses.len()];
     let mut recovered = 0;
     let mut reordered = 0;
+    let mut fragments_ordered = 0;
     for (vi, v) in verses.iter().enumerate() {
         if per_verse[vi].is_empty() { continue; }
+        // Pieces gathered from different places in the file (swapped blocks): drop strays that belong
+        // to another verse, and put the rest in the order the guide verse gives.
+        {
+            let mut frags: Vec<Vec<usize>> = vec![];
+            for &o in &per_verse[vi] {
+                if frags.last().map(|f: &Vec<usize>| o - f.last().unwrap() <= 30).unwrap_or(false) { frags.last_mut().unwrap().push(o); } else { frags.push(vec![o]); }
+            }
+            if frags.len() >= 2 {
+                let target = long_words(vi);
+                let mut keep: Vec<Vec<usize>> = vec![];
+                for f in frags {
+                    let longn = f.iter().filter(|&&o| it.words[oids[o] as usize].len() > 3).count();
+                    if longn >= 3 && overlap(&f, &target) < 0.15 {
+                        let lo = vi.saturating_sub(15);
+                        let hi = (vi + 15).min(verses.len() - 1);
+                        let elsewhere = (lo..=hi).filter(|&nv| nv != vi).map(|nv| overlap(&f, &long_words(nv))).fold(0.0, f64::max);
+                        if elsewhere >= 0.6 { dropped_strays += 1; continue; }
+                    }
+                    keep.push(f);
+                }
+                if keep.len() >= 2 {
+                    let keys: Vec<Option<f64>> = keep.iter().map(|f| {
+                        let rs: Vec<f64> = f.iter().filter_map(|&o| {
+                            let w = oids[o];
+                            if it.words[w as usize].len() < 3 { return None; }
+                            let hits: Vec<usize> = (v.start..v.end).filter(|&r| ref_ids[r] == w).collect();
+                            if hits.len() == 1 { Some(hits[0] as f64) } else { None }
+                        }).collect();
+                        if rs.len() >= 2 { Some(rs.iter().sum::<f64>() / rs.len() as f64) } else { None }
+                    }).collect();
+                    if keys.iter().all(|k| k.is_some()) {
+                        let mut idx: Vec<usize> = (0..keep.len()).collect();
+                        idx.sort_by(|&a, &b| keys[a].partial_cmp(&keys[b]).unwrap());
+                        if idx.windows(2).any(|w| w[0] > w[1]) { fragments_ordered += 1; }
+                        keep = idx.into_iter().map(|i| keep[i].clone()).collect();
+                    }
+                }
+                per_verse[vi] = keep.into_iter().flatten().collect();
+                if per_verse[vi].is_empty() { continue; }
+            }
+        }
         // The scan sometimes swaps short lines inside a verse ("And God said, / there was light. /
         // "Let there be light," and"). Put the lines back in the order the guide Bible says,
         // but only when every line has matched words and the change is clear-cut.
@@ -404,7 +587,7 @@ fn main() {
                     let known = g.iter().filter(|&&o| it.words[oids[o] as usize].len() >= 3).count();
                     // most of the line's longer words must belong to this verse, or it's a stray piece
                     let in_verse = g.iter().filter(|&&o| it.words[oids[o] as usize].len() >= 3 && ref_ids[v.start..v.end].contains(&oids[o])).count();
-                    if !rs.is_empty() && in_verse * 2 >= known { Some(rs.iter().sum::<f64>() / rs.len() as f64) } else { None }
+                    if !rs.is_empty() && in_verse >= 1 && in_verse * 4 >= known { Some(rs.iter().sum::<f64>() / rs.len() as f64) } else { None }
                 }).collect();
                 if std::env::var("DBG").ok().as_deref() == Some(&format!("{}:{}:{}", v.book, v.chapter, v.verse)) {
                     for (g, k) in groups.iter().zip(&keys) { eprintln!("DBG {:?} | {}", k, g.iter().map(|&o| toks[opos[o]].raw.as_str()).collect::<Vec<_>>().join(" ")); }
@@ -440,6 +623,7 @@ fn main() {
         if extra > 2.2 { conf[vi] = conf[vi].min(0.3); }
     }
     let _ = (&opos, &tok2o);
+    eprintln!("stray pieces dropped: {dropped_strays}, verses with pieces put in order: {fragments_ordered}, verses with lines reordered: {reordered}");
     // ---- report ----
     let total = verses.len();
     let good = conf.iter().filter(|&&c| c >= 0.4).count();
@@ -481,6 +665,8 @@ fn main() {
         books.push(json!({"name": bn, "chapters": chapters}));
     }
     fs::write(out_path, serde_json::to_vec(&json!({"translation": title, "books": books})).unwrap()).unwrap();
+    // per-verse text and score, used to merge two scans of the same translation
+    fs::write(format!("{out_path}.scores.json"), serde_json::to_vec(&json!(verses.iter().enumerate().map(|(i, v)| json!([v.book, v.chapter, v.verse, conf[i], out_text[i]])).collect::<Vec<_>>())).unwrap()).unwrap();
     println!("{rep}");
 }
 
@@ -561,6 +747,8 @@ fn fix_word(raw: &str, aligned: Option<(&String, u32)>, id: u32, vocab: &std::co
         let tail: String = b.chars().skip_while(|c| c.is_alphabetic()).collect();
         return format!("{a}LORD{tail}");
     }
+    // a lone "|" is a misread "I"
+    if raw == "|" { return "I".into(); }
     // capital I misread as a small l: "ln" -> "In", "lsaac" -> "Isaac"
     if id != u32::MAX && !vocab.contains(&id) && core.starts_with('l') {
         let fixed = format!("i{}", &it.words[id as usize][1..]);
@@ -610,6 +798,12 @@ fn tidy(s: &str) -> String {
         out.push(w);
     }
     let mut t = out.join(" ").replace("\u{1} ", "").replace('\u{1}', "");
+    // a stray quote mark in front of the first word with no matching close ("'Abraham took...")
+    for (open, close) in [('\'', '\''), ('‘', '’')] {
+        if t.starts_with(open) && t.chars().skip(1).next().map(|c| c.is_alphabetic()).unwrap_or(false) && !t[open.len_utf8()..].contains(close) {
+            t = t[open.len_utf8()..].to_string();
+        }
+    }
     for (a, b) in [(" ,", ","), (" .", "."), (" ;", ";"), (" :", ":"), (" ?", "?"), (" !", "!"), ("“ ", "“"), (" ”", "”"), ("( ", "("), (" )", ")")] { t = t.replace(a, b); }
     t.trim().to_string()
 }
