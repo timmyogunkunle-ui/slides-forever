@@ -14,6 +14,12 @@
       <span data-icon="search"></span><span class="omni-text">Search songs, verses, media…</span><kbd>Ctrl K</kbd>
     </button>
     <div class="top-actions">
+      <div class="music-mini" id="musicMini">
+        <button class="icon-btn" id="btnMusicPlay" title="Play or pause background music"><span data-icon="play"></span></button>
+        <button class="music-title" id="musicTitle" title="Open DJ mode">Background music</button>
+        <button class="icon-btn" id="btnMusicFade" title="Fade the music out"><span data-icon="volume"></span></button>
+        <button class="dj-pill" id="btnDj" title="DJ mode: decks, EQ and crossfader (D)">DJ</button>
+      </div>
       <button class="update-pill" id="btnUpdatePill" title="A new version of Slides Forever is ready" hidden><span data-icon="download"></span><span>Update</span></button>
       <button class="display-pill" id="btnDisplays" title="Choose the screens the live output goes to">
         <span data-icon="monitor"></span><b id="displayLabel">Choose display</b><span data-icon="down"></span>
@@ -21,6 +27,7 @@
       <button class="output-toggle" id="btnOutput" title="Turn the live output on or off">
         <span class="dot"></span><span id="outputLabel">Output off</span>
       </button>
+      <button class="help-btn" id="btnHelp" title="How to use Slides Forever (F1)"><b>?</b><span>Help</span></button>
       <button class="icon-btn" id="btnSettings" title="Settings"><span data-icon="sliders"></span></button>
     </div>
   </header>
@@ -69,7 +76,7 @@
           <button class="win-tab" data-win="0" title="Control window 1 (Ctrl+1)">1</button>
           <button class="win-tab" data-win="1" title="Control window 2 (Ctrl+2)">2</button>
         </div>
-        <button class="icon-btn" id="btnLayout" title="Screen layout: one slide, or two at once"><span data-icon="single"></span></button>
+        <button class="layout-btn" id="btnLayout" title="Split screen: show one slide, or two at once"><span data-icon="windows"></span><span>Split</span></button>
         <select class="mini-select" id="liveTransition" title="Transition">
           <option value="fade">Fade</option><option value="slide">Slide</option><option value="zoom">Zoom</option>
           <option value="wipe">Wipe</option><option value="blur">Blur</option><option value="cut">Cut</option>
@@ -134,6 +141,9 @@
       <div class="slides live-list" id="liveSlides"></div>
     </section>
   </main>
+
+  <!-- DJ mode: full screen over the workspace -->
+  <section class="dj" id="djMode" hidden></section>
 
   <!-- Library -->
   <section class="library">
@@ -535,6 +545,8 @@
   <div class="toasts" id="toasts"></div>
 
   <script src="render.js"></script>
+  <script src="music.js"></script>
+  <script src="help.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

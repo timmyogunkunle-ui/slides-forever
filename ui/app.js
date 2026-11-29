@@ -35,7 +35,7 @@
   };
 
   const st = {
-    songs: [], media: [], groups: [], services: [], settings: structuredClone(DEFAULT_SETTINGS), schedule: [],
+    songs: [], media: [], groups: [], services: [], settings: structuredClone(DEFAULT_SETTINGS), schedule: [], music: [],
     missing: new Set(),
     bibles: [], books: [], book: null, chapter: null,
     verses: [], verseSel: new Set(), verseAnchor: null, verseMode: 'chapter',
@@ -543,7 +543,8 @@
     $$('#winTabs .win-tab').forEach((b, i) => { b.classList.toggle('active', st.focus === i); b.classList.toggle('filled', !!has[i]); });
     const icon = LAYOUTS.find((l) => l[0] === m.mode)?.[1] || 'single';
     const btn = $('#btnLayout');
-    if (btn.dataset.ic !== icon) { btn.dataset.ic = icon; btn.innerHTML = S.icon(icon); }
+    // always says Split so new users can find it; the icon shows the current layout
+    if (btn.dataset.ic !== icon) { btn.dataset.ic = icon; btn.innerHTML = S.icon(on ? icon : 'windows') + '<span>Split</span>'; }
     btn.classList.toggle('lit', on);
     let ed = stage.querySelector(':scope > .mw-edit');
     if (!active) { ed?.remove(); return; }
@@ -1994,6 +1995,9 @@
     else if (k === 's' || k === 'S') toggleMode('standby');
     else if (k === 't' || k === 'T') toggleTicker();
     else if (!e.ctrlKey && (k === 'f' || k === 'F')) toggleLayer('hideFilters');
+    else if (k === 'F1') window.ShineHelp?.open();
+    else if ((k === 'd' || k === 'D') && !e.ctrlKey && st.dj) st.dj.toggleDj();
+    else if (k === 'Escape' && st.dj?.isOpen()) st.dj.toggleDj(false);
     else if (k === 'Escape') clearAll();
     else if (k === 'Home') st.live && setLiveIndex(0);
     else if (k === 'End') st.live && setLiveIndex(st.live.slides.length - 1);
@@ -2759,6 +2763,7 @@
     if (!$('#updateDialog').open) $('#updateDialog').showModal();
   }
   $('#btnUpdatePill').onclick = openUpdateDialog;
+  $('#btnHelp').onclick = () => window.ShineHelp?.open();
   $('#btnCheckUpdate').onclick = () => checkForUpdate();
   $('#updPage').onclick = () => invoke('open_url', { url: upd.info?.page || 'https://github.com/timmyogunkunle-ui/slides-forever/releases/latest' }).catch(() => {});
   $('#setAutoUpdate').onchange = (e) => { st.settings.autoUpdateCheck = e.target.checked; save('settings'); };
@@ -2799,14 +2804,15 @@
     paintIcons();
     const info = await invoke('library_info');
     st.unconfigured = !info.configured;
-    const [songs, media, groups, services, settings, schedule] = await Promise.all(
-      ['songs', 'media', 'groups', 'services', 'settings', 'schedule'].map((name) => invoke('load_doc', { name }).catch(() => null)),
+    const [songs, media, groups, services, settings, schedule, music] = await Promise.all(
+      ['songs', 'media', 'groups', 'services', 'settings', 'schedule', 'music'].map((name) => invoke('load_doc', { name }).catch(() => null)),
     );
     st.songs = Array.isArray(songs) ? songs : [];
     st.media = Array.isArray(media) ? media : [];
     st.groups = Array.isArray(groups) ? groups : [];
     st.services = Array.isArray(services) ? services : [];
     st.schedule = Array.isArray(schedule) ? schedule : [];
+    st.music = Array.isArray(music) ? music : [];
     if (settings && typeof settings === 'object') {
       const d = structuredClone(DEFAULT_SETTINGS);
       st.settings = {
@@ -2857,6 +2863,12 @@
     updateOutputUi();
     refreshDisplays();
     loadBibles().then(() => { if (st.book == null) selectBook(42, 3); });
+    st.dj = window.ShineMusic({
+      invoke, listen, toast, esc, save, uid, showBusy, hideBusy,
+      settings: () => st.settings,
+      tracks: () => st.music,
+      setTracks: (list) => { st.music = list; save('music'); },
+    });
     window.__TAURI__.app?.getVersion?.().then((v) => { $('#appVersion').textContent = v; }).catch(() => {});
     $('#setAutoUpdate').checked = st.settings.autoUpdateCheck !== false;
     if (st.settings.autoUpdateCheck !== false) setTimeout(() => checkForUpdate({ quiet: true }), 6000);

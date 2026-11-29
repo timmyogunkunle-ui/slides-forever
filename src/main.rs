@@ -20,7 +20,7 @@ use tauri::{
     WebviewWindowBuilder, WindowEvent,
 };
 
-const DOCS: &[&str] = &["songs", "media", "groups", "settings", "schedule", "services"];
+const DOCS: &[&str] = &["songs", "media", "groups", "settings", "schedule", "services", "music"];
 const PORTABLE_DIR: &str = "SlidesForeverData";
 /// Same flags as the windows in tauri.conf.json (all windows share one WebView2 engine, so they must match).
 /// They stop WebView2 pausing a window it thinks is covered, which made the projector blink off
@@ -341,6 +341,54 @@ async fn import_songs(window: WebviewWindow) -> Result<Vec<library::ImportedSong
 
 /// Pick images/videos/GIFs. With `copy`, each file is copied into <library>/media (with progress
 /// events) so the library keeps working if the original is moved or was on a USB stick.
+#[tauri::command]
+async fn pick_music(app: AppHandle, state: State<'_, AppState>, window: WebviewWindow) -> Result<Vec<library::MediaFile>, String> {
+    let Some(files) = rfd::FileDialog::new()
+        .set_title("Add background music")
+        .add_filter("Music", library::AUDIO_EXT)
+        .set_parent(&window)
+        .pick_files()
+    else {
+        return Ok(vec![]);
+    };
+    let music_dir = state.lib().join("music");
+    let app2 = app.clone();
+    // Copied into the library so the music travels with it (and keeps working if the original moves).
+    let copied = tauri::async_runtime::spawn_blocking(move || -> Result<Vec<(PathBuf, PathBuf)>, String> {
+        let mut out = Vec::new();
+        let count = files.len();
+        for (i, src) in files.into_iter().enumerate() {
+            if src.starts_with(&music_dir) {
+                out.push((src.clone(), src));
+                continue;
+            }
+            fs::create_dir_all(&music_dir).map_err(|e| e.to_string())?;
+            let dest = unique_path(&music_dir, &src.to_string_lossy());
+            let name = src.file_name().unwrap_or_default().to_string_lossy().to_string();
+            copy_with_progress(&src, &dest, |done, total| {
+                let _ = app2.emit_to("main", "media-progress", json!({ "name": name, "done": done, "total": total, "index": i, "count": count }));
+            })
+            .map_err(|e| format!("Couldn't copy {name}: {e}"))?;
+            out.push((src, dest));
+        }
+        Ok(out)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let scope = app.asset_protocol_scope();
+    Ok(copied
+        .into_iter()
+        .map(|(src, dest)| {
+            let _ = scope.allow_file(&dest);
+            library::MediaFile {
+                name: src.file_stem().unwrap_or_default().to_string_lossy().to_string(),
+                path: dest.to_string_lossy().into_owned(),
+                kind: "audio",
+            }
+        })
+        .collect())
+}
+
 #[tauri::command]
 async fn pick_media(app: AppHandle, state: State<'_, AppState>, window: WebviewWindow, copy: bool) -> Result<Vec<library::MediaFile>, String> {
     let all: Vec<&str> = library::IMAGE_EXT.iter().chain(library::GIF_EXT).chain(library::VIDEO_EXT).copied().collect();
@@ -869,6 +917,7 @@ fn main() {
             parse_song,
             import_songs,
             pick_media,
+            pick_music,
             register_media,
             known_folders,
             list_folder,

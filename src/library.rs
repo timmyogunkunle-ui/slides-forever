@@ -22,6 +22,7 @@ pub struct MediaFile {
 pub const IMAGE_EXT: &[&str] = &["png", "jpg", "jpeg", "bmp", "webp", "avif"];
 pub const GIF_EXT: &[&str] = &["gif"];
 pub const VIDEO_EXT: &[&str] = &["mp4", "m4v", "webm", "mov", "ogv"];
+pub const AUDIO_EXT: &[&str] = &["mp3", "m4a", "aac", "wav", "ogg", "oga", "opus", "flac"];
 
 pub fn media_kind(path: &Path) -> Option<&'static str> {
     let ext = path.extension()?.to_string_lossy().to_lowercase();
