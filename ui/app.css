@@ -558,3 +558,32 @@ body.resizing iframe, body.resizing video { pointer-events: none; }
 @media (max-height: 760px) {
   .stage-row .stage { max-height: 26vh; }
 }
+
+/* ---------- multi-window controls ---------- */
+.win-tabs { display: flex; gap: 2px; padding: 2px; border-radius: 7px; background: var(--panel-2); border: 1px solid var(--line); }
+.win-tab { width: 26px; height: 24px; border: none; border-radius: 5px; background: transparent; color: var(--muted); font: 700 12px/1 Bahnschrift, "Segoe UI", sans-serif; position: relative; }
+.win-tab:hover { color: var(--ink); }
+.win-tab.active { background: var(--live); color: #fff; }
+.win-tab.filled:not(.active)::after { content: ""; position: absolute; right: 4px; top: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+#btnLayout.lit { color: var(--accent); background: var(--panel-2); }
+#liveStage .mw-cell.focus::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 2px var(--live); pointer-events: none; z-index: 2; }
+#liveStage .mw-cell { cursor: pointer; }
+.mw-edit { position: absolute; inset: 0; z-index: 6; pointer-events: none; }
+.mw-edit > * { pointer-events: auto; position: absolute; touch-action: none; }
+.mw-div.split { top: 0; bottom: 0; width: 14px; margin-left: -7px; cursor: col-resize; }
+.mw-div.stack { left: 0; right: 0; height: 14px; margin-top: -7px; cursor: row-resize; }
+.mw-div::after { content: ""; position: absolute; background: rgba(255, 255, 255, .55); border-radius: 2px; transition: background .12s; }
+.mw-div.split::after { left: 6px; width: 2px; top: 30%; bottom: 30%; }
+.mw-div.stack::after { top: 6px; height: 2px; left: 35%; right: 35%; }
+.mw-div:hover::after { background: var(--accent); }
+.mw-pipbox { cursor: move; outline: 1px dashed rgba(255, 255, 255, .5); }
+.mw-pipbox:hover { outline-color: var(--accent); }
+.mw-corner { position: absolute; right: -5px; bottom: -5px; width: 12px; height: 12px; border-radius: 3px; background: var(--accent); cursor: nwse-resize; }
+
+/* ---------- updates ---------- */
+.update-pill { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--accent); background: transparent; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.update-pill:hover { background: var(--accent); color: var(--accent-ink); }
+.upd-notes { max-height: 180px; overflow: auto; white-space: pre-wrap; font: 12.5px/1.5 "Segoe UI", sans-serif; background: var(--panel-2); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; user-select: text; }
+.upd-bar { margin: 6px 0 4px; }
+.row-btns { display: flex; gap: 8px; margin: 4px 0 8px; }
+label.check { display: flex; align-items: center; gap: 8px; color: var(--muted); }

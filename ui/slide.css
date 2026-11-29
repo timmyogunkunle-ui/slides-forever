@@ -170,3 +170,12 @@
 @keyframes fx-drift { from { transform: translateX(-8%); } to { transform: translateX(8%); } }
 .fx-spotlight { inset: 0; background: radial-gradient(ellipse 48% 58% at 50% 46%, transparent 45%, rgba(0, 0, 0, .78) 100%); }
 .fx-letterbox { inset: 0; background: linear-gradient(#000 0 0) top / 100% 11% no-repeat, linear-gradient(#000 0 0) bottom / 100% 11% no-repeat; }
+
+/* ---------- multi-window ---------- */
+.sl-multi { position: absolute; inset: 0; z-index: 3; background: #000; }
+.mw-cell { position: absolute; container-type: size; display: grid; place-items: center; overflow: hidden; }
+.mw-cell.pip { box-shadow: 0 0 3cqh rgba(0, 0, 0, .6); }
+.mw-fit { width: min(100cqw, calc(100cqh * 16 / 9)); aspect-ratio: 16 / 9; }
+.mw-in { animation: mw-in var(--fade, .35s) ease; }
+@keyframes mw-in { from { opacity: 0; } }
+.mw-empty { position: absolute; inset: 0; display: grid; place-items: center; color: rgba(255, 255, 255, .35); font: 600 8cqh/1 "Segoe UI", sans-serif; }

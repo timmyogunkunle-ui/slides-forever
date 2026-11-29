@@ -407,6 +407,45 @@
     return c;
   }
 
+  // ======================= Multi-window =======================
+  // Two slides on screen at once. m = { mode: 'split'|'stack'|'pip', ratio, pip: {x, y, w}, slides: [a, b] }
+  S.MULTI_DEFAULT = { mode: 'single', ratio: 50, pip: { x: 76, y: 74, w: 36 } };
+  const clampN = (v, a, b, d) => Math.max(a, Math.min(b, isFinite(+v) && v !== null && v !== '' ? +v : d));
+  /** Each window's box as [left, top, width, height] in % of the screen. */
+  S.multiRects = (m) => {
+    const r = clampN(m.ratio, 20, 80, 50);
+    if (m.mode === 'split') return [[0, 0, r, 100], [r, 0, 100 - r, 100]];
+    if (m.mode === 'stack') return [[0, 0, 100, r], [0, r, 100, 100 - r]];
+    // picture in picture: same % of width and height keeps the small window 16:9
+    const p = m.pip || {};
+    const w = clampN(p.w, 15, 60, 36);
+    const x = clampN(p.x, w / 2, 100 - w / 2, 76), y = clampN(p.y, w / 2, 100 - w / 2, 74);
+    return [[0, 0, 100, 100], [x - w / 2, y - w / 2, w, w]];
+  };
+  /** Draw (or remove, when m is null) the windows inside a stage. Only redraws a window whose slide changed. */
+  S.renderMulti = function (host, m, opts = {}) {
+    let wrap = host.querySelector(':scope > .sl-multi');
+    if (!m) { wrap?.remove(); return; }
+    if (!wrap) { wrap = el('div', 'sl-multi'); host.append(wrap); }
+    wrap.dataset.mode = m.mode;
+    S.multiRects(m).forEach(([l, t, w, h], i) => {
+      const cell = wrap.children[i] || wrap.appendChild(el('div', 'mw-cell'));
+      Object.assign(cell.style, { left: l + '%', top: t + '%', width: w + '%', height: h + '%' });
+      cell.classList.toggle('pip', m.mode === 'pip' && i === 1);
+      cell.classList.toggle('focus', opts.focus === i);
+      const fit = cell.firstChild || cell.appendChild(el('div', 'mw-fit sl'));
+      const slide = m.slides?.[i] || null;
+      const key = JSON.stringify([slide, !!opts.hideText, !!opts.hideBg, !!opts.hideMedia, opts.style, opts.ver]);
+      if (fit._key === key) return;
+      fit._key = key;
+      S.renderSlide(fit, slide, { style: opts.style, hideText: opts.hideText, hideBg: opts.hideBg, hideMedia: opts.hideMedia, muted: true, play: true, thumb: opts.thumb });
+      if (!slide && opts.labels) fit.insertAdjacentHTML('beforeend', `<div class="mw-empty">Window ${i + 1}</div>`);
+      fit.classList.remove('mw-in');
+      void fit.offsetWidth;
+      fit.classList.add('mw-in');
+    });
+  };
+
   /** Default standby / logo screen. */
   S.brandElement = function () {
     const d = document.createElement('div');
@@ -486,6 +525,10 @@
     gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
     save: '<path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/>',
     download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/>',
+    windows: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M12 4v16"/>',
+    pip: '<rect x="2" y="4" width="20" height="16" rx="2"/><rect x="12" y="12" width="7" height="5" rx="1"/>',
+    stack: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 12h20"/>',
+    single: '<rect x="2" y="4" width="20" height="16" rx="2"/>',
     ticker: '<rect x="2" y="7" width="20" height="10" rx="2"/><path d="M6 12h8M17 10l2 2-2 2"/>',
     slides: '<rect x="3" y="6" width="14" height="10" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v9"/><path d="M8 19h8"/>',
     loop: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14M7 22l-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',

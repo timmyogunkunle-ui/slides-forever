@@ -5,6 +5,7 @@ mod displays;
 mod easyworship;
 mod library;
 mod slides;
+mod update;
 
 use std::{
     fs,
@@ -830,6 +831,7 @@ fn main() {
                 let _ = h.state::<AppState>().bibles();
             });
             watch_displays(app.handle().clone());
+            update::clean_up_old();
             // Safety net: never leave the user staring at the splash.
             let h = app.handle().clone();
             std::thread::spawn(move || {
@@ -879,6 +881,10 @@ fn main() {
             open_outputs,
             close_this_output,
             app_ready,
+            update::check_update,
+            update::install_update,
+            update::restart_app,
+            update::open_url,
             close_output,
             output_open,
             identify_displays,

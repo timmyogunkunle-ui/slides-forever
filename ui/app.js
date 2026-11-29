@@ -23,6 +23,8 @@
     copyMedia: true,
     filters: { active: [], options: {}, endsAt: null },
     layout: null,
+    multi: { mode: 'single', ratio: 50, pip: { x: 76, y: 74, w: 36 } },
+    autoUpdateCheck: true,
     seeded: false,
     theme: 'studio',
     uiVersion: 2,
@@ -38,6 +40,8 @@
     bibles: [], books: [], book: null, chapter: null,
     verses: [], verseSel: new Set(), verseAnchor: null, verseMode: 'chapter',
     preview: null, live: null,
+    // multi-window: st.live is the window being controlled; wins[] holds the other one
+    focus: 0, wins: [null, null],
     black: false, clear: false, standby: false,
     auto: { on: false, timer: null, next: 0 },
     outputOn: false, outputs: [], displays: [], pending: new Set(),
@@ -305,7 +309,14 @@
 
   // ---------- live ----------
   /** True when the output should show the standby screen. */
-  const showingStandby = () => st.standby || (!st.live && st.settings.standbyIdle);
+  const showingStandby = () => st.standby || (!st.live && !(multiOn() && st.wins.some(Boolean)) && st.settings.standbyIdle);
+
+  // ---- multi-window helpers ----
+  const multiOn = () => (st.settings.multi?.mode || 'single') !== 'single';
+  const multiActive = () => multiOn() && !showingStandby();
+  const slideOf = (L) => (L ? L.slides[L.index] || null : null);
+  /** Window 1 and window 2's slides, whichever one is being controlled. */
+  const winSlides = () => (st.focus === 0 ? [slideOf(st.live), slideOf(st.wins[1])] : [slideOf(st.wins[0]), slideOf(st.live)]);
 
   function livePayload() {
     const L = st.live;
@@ -323,6 +334,7 @@
       transition: st.settings.transition,
       ticker: st.settings.ticker,
       video: st.settings.video,
+      multi: multiActive() ? { ...st.settings.multi, slides: winSlides() } : null,
     };
   }
 
@@ -333,14 +345,17 @@
 
   function renderLive() {
     const L = st.live;
-    $('#liveTitle').textContent = st.standby ? 'Standby screen' : L ? itemTitle(L.item) : st.settings.standbyIdle ? 'Standby (nothing live)' : 'Nothing live';
+    $('#liveTitle').textContent = (multiOn() && !st.standby ? `Window ${st.focus + 1}: ` : '') + (st.standby ? 'Standby screen' : L ? itemTitle(L.item) : multiOn() ? 'empty' : st.settings.standbyIdle ? 'Standby (nothing live)' : 'Nothing live');
     $('#livePanel').classList.toggle('is-live', st.outputOn && !st.black);
     let slide = L ? L.slides[L.index] : null;
     if (showingStandby()) slide = standbySlide();
     if (st.black) slide = null;
     const stage = $('#liveStage');
     const standbyOn = showingStandby();
-    renderStage(stage, slide, { hideText: st.clear && !standbyOn, hideBg: st.hideBg && !standbyOn, hideMedia: st.hideMedia && !standbyOn });
+    const multi = multiActive() && !st.black;
+    renderStage(stage, multi ? null : slide, { hideText: st.clear && !standbyOn, hideBg: st.hideBg && !standbyOn, hideMedia: st.hideMedia && !standbyOn });
+    S.renderMulti(stage, multi ? { ...st.settings.multi, slides: winSlides() } : null, { style: st.settings.style, hideText: st.clear, hideBg: st.hideBg, hideMedia: st.hideMedia, focus: st.focus, labels: true, ver: st.ver });
+    renderMultiControls(stage, multi);
     S.renderTicker(stage, st.black ? null : st.settings.ticker);
     S.renderFilters(stage, st.black || st.hideFilters ? null : st.settings.filters);
     $('#btnLayerFx').classList.toggle('off', !!st.hideFilters);
@@ -354,7 +369,7 @@
     $('#btnBlack').classList.toggle('on', st.black);
     $('#btnStandby').classList.toggle('on', st.standby);
     const cur = L && L.slides[L.index];
-    const isVideo = !!cur && cur.kind === 'media' && cur.media.type === 'video' && !st.black && !st.standby;
+    const isVideo = !!cur && cur.kind === 'media' && cur.media.type === 'video' && !st.black && !st.standby && !multiOn();
     $('#videoBar').hidden = !isVideo;
     if (isVideo) {
       if (st.live._vkey !== cur) { st.live._vkey = cur; Object.assign(vid, { loop: cur.media.loop !== false && !!cur.media.loop, time: +cur.media.start || 0, endedHandled: false }); }
@@ -468,6 +483,7 @@
   function clearAll() {
     stopAuto();
     st.live = null;
+    st.wins = [null, null];
     st.black = st.clear = st.standby = st.hideBg = st.hideMedia = st.hideFilters = false;
     if (st.settings.filters.active.length) { st.settings.filters.active = []; save('settings'); renderFilterTab(); }
     if (st.settings.ticker.on) { st.settings.ticker.on = false; save('settings'); }
@@ -478,6 +494,132 @@
     st[key] = !st[key];
     pushLive();
   }
+
+  // ---------- multi-window ----------
+  const LAYOUTS = [
+    ['single', 'single', 'One slide (normal)'],
+    ['split', 'windows', 'Two side by side'],
+    ['stack', 'stack', 'Two, one above the other'],
+    ['pip', 'pip', 'Picture in picture'],
+  ];
+  /** Choose which window Go live, the arrow keys and the slide list control. */
+  function focusWin(i) {
+    if (i === st.focus || !multiOn()) return;
+    stopAuto();
+    st.wins[st.focus] = st.live;
+    st.live = st.wins[i];
+    st.wins[i] = null;
+    st.focus = i;
+    pushLive();
+  }
+  function setLayout(mode) {
+    const was = multiOn();
+    if (mode === 'single') {
+      // back to one slide: window 1 carries on, window 2 is cleared
+      if (st.focus === 1) { stopAuto(); st.live = st.wins[0]; st.focus = 0; }
+      st.wins = [null, null];
+    } else if (!was) {
+      // window 2 starts with the same slide so nothing jumps; change it from Preview
+      st.wins = [null, st.live ? { ...st.live } : null];
+    }
+    st.settings.multi = { ...S.MULTI_DEFAULT, ...st.settings.multi, mode };
+    save('settings');
+    pushLive();
+    if (mode !== 'single' && !was) toast('Two windows: pick 1 or 2 above the live screen, then Go live sends to that window');
+  }
+  $('#btnLayout').onclick = (e) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const cur = st.settings.multi?.mode || 'single';
+    showMenu(r.left - 150, r.bottom + 4, LAYOUTS.map(([mode, icon, label]) => ({ icon, label: (cur === mode ? '✓ ' : '') + label, action: () => setLayout(mode) })));
+  };
+  $('#winTabs').addEventListener('click', (e) => { const b = e.target.closest('[data-win]'); if (b) focusWin(+b.dataset.win); });
+
+  /** Window tabs, the layout button and the drag handles on the live monitor. */
+  function renderMultiControls(stage, active) {
+    const m = st.settings.multi || S.MULTI_DEFAULT;
+    const on = multiOn();
+    $('#winTabs').hidden = !on;
+    const has = winSlides();
+    $$('#winTabs .win-tab').forEach((b, i) => { b.classList.toggle('active', st.focus === i); b.classList.toggle('filled', !!has[i]); });
+    const icon = LAYOUTS.find((l) => l[0] === m.mode)?.[1] || 'single';
+    const btn = $('#btnLayout');
+    if (btn.dataset.ic !== icon) { btn.dataset.ic = icon; btn.innerHTML = S.icon(icon); }
+    btn.classList.toggle('lit', on);
+    let ed = stage.querySelector(':scope > .mw-edit');
+    if (!active) { ed?.remove(); return; }
+    if (!ed || ed.dataset.mode !== m.mode) { ed?.remove(); ed = buildMultiEditor(stage, m.mode); }
+    const rects = S.multiRects(m);
+    if (m.mode === 'pip') {
+      const [l, t, w, h] = rects[1];
+      Object.assign(ed.firstChild.style, { left: l + '%', top: t + '%', width: w + '%', height: h + '%' });
+    } else {
+      const pos = clamp(+m.ratio || 50, 20, 80) + '%';
+      ed.firstChild.style[m.mode === 'split' ? 'left' : 'top'] = pos;
+    }
+  }
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function buildMultiEditor(stage, mode) {
+    const ed = document.createElement('div');
+    ed.className = 'mw-edit';
+    ed.dataset.mode = mode;
+    ed.innerHTML = mode === 'pip'
+      ? '<div class="mw-pipbox" title="Drag to move. Drag the corner or scroll to resize."><i class="mw-corner"></i></div>'
+      : `<div class="mw-div ${mode}" title="Drag to resize the two windows. Double-click to make them equal."></div>`;
+    stage.append(ed);
+    const h = ed.firstChild;
+    let push = 0;
+    const update = (patch) => {
+      const m = st.settings.multi;
+      st.settings.multi = { ...m, ...patch, pip: { ...m.pip, ...(patch.pip || {}) } };
+      renderMultiControls(stage, true);
+      S.renderMulti(stage, { ...st.settings.multi, slides: winSlides() }, { style: st.settings.style, hideText: st.clear, hideBg: st.hideBg, hideMedia: st.hideMedia, focus: st.focus, labels: true, ver: st.ver });
+      if (!push) push = setTimeout(() => { push = 0; invoke('set_live', { payload: livePayload() }); }, 30);
+    };
+    const pct = (e) => { const r = stage.getBoundingClientRect(); return [((e.clientX - r.left) / r.width) * 100, ((e.clientY - r.top) / r.height) * 100]; };
+    let drag = null;
+    h.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      h.setPointerCapture(e.pointerId);
+      const [x, y] = pct(e);
+      const p = S.multiRects(st.settings.multi)[1];
+      drag = { corner: e.target.classList.contains('mw-corner'), x, y, cx: p[0] + p[2] / 2, cy: p[1] + p[3] / 2, w: p[2] };
+      if (mode === 'pip' && !drag.corner) focusWin(1);
+    });
+    h.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      const [x, y] = pct(e);
+      if (mode === 'split') update({ ratio: clamp(x, 20, 80) });
+      else if (mode === 'stack') update({ ratio: clamp(y, 20, 80) });
+      else if (drag.corner) {
+        // like a Windows window: the top-left corner stays put
+        const w2 = clamp(drag.w + Math.max(x - drag.x, y - drag.y), 15, 60);
+        const left = drag.cx - drag.w / 2, top = drag.cy - drag.w / 2;
+        update({ pip: { w: w2, x: left + w2 / 2, y: top + w2 / 2 } });
+      }
+      else update({ pip: { x: drag.cx + x - drag.x, y: drag.cy + y - drag.y } });
+    });
+    const end = () => { if (drag) { drag = null; save('settings'); pushLive(); } };
+    h.addEventListener('pointerup', end);
+    h.addEventListener('pointercancel', end);
+    h.addEventListener('dblclick', () => { if (mode !== 'pip') { update({ ratio: 50 }); save('settings'); } });
+    h.addEventListener('wheel', (e) => {
+      if (mode !== 'pip') return;
+      e.preventDefault();
+      update({ pip: { w: clamp((+st.settings.multi.pip.w || 36) + (e.deltaY < 0 ? 2 : -2), 15, 60) } });
+      clearTimeout(h._sv); h._sv = setTimeout(() => save('settings'), 400);
+    }, { passive: false });
+    return ed;
+  }
+  // Click a window on the live monitor to control it.
+  $('#liveStage').addEventListener('click', (e) => {
+    if (!multiActive() || e.target.closest('.mw-edit > *')) return;
+    const r = $('#liveStage').getBoundingClientRect();
+    const x = ((e.clientX - r.left) / r.width) * 100, y = ((e.clientY - r.top) / r.height) * 100;
+    const [, b] = S.multiRects(st.settings.multi);
+    focusWin(x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3] ? 1 : 0);
+  });
 
   function toggleTicker(force) {
     const t = st.settings.ticker;
@@ -1855,6 +1997,7 @@
     else if (k === 'Escape') clearAll();
     else if (k === 'Home') st.live && setLiveIndex(0);
     else if (k === 'End') st.live && setLiveIndex(st.live.slides.length - 1);
+    else if (e.ctrlKey && (k === '1' || k === '2') && multiOn()) focusWin(+k - 1);
     else if (/^[1-9]$/.test(k) && st.live) setLiveIndex(+k - 1);
     else if (e.ctrlKey && (k === 'f' || k === 'F')) { const id = $('.lib-tab.active').dataset.tab; showTab(id); }
     else if (e.ctrlKey && (k === 'n' || k === 'N')) openSongEditor(null);
@@ -2581,6 +2724,76 @@
     },
   ];
 
+  // ---------- updates from GitHub ----------
+  const upd = { info: null, busy: false, ready: false };
+  async function checkForUpdate({ quiet = false } = {}) {
+    if (!quiet) { $('#updateStatus').textContent = 'Checking…'; }
+    try {
+      const info = await invoke('check_update');
+      upd.info = info;
+      st.settings.lastUpdateCheck = Date.now();
+      save('settings');
+      $('#btnUpdatePill').hidden = !info.newer;
+      $('#updateStatus').innerHTML = info.newer
+        ? `Version <b>${esc(info.latest)}</b> is ready. You have ${esc(info.current)}.`
+        : `You have the latest version (<b>${esc(info.current)}</b>).`;
+      if (!quiet) info.newer ? openUpdateDialog() : toast('Slides Forever is up to date');
+    } catch (e) {
+      $('#updateStatus').textContent = String(e);
+      if (!quiet) toast(String(e), true);
+    }
+  }
+  function openUpdateDialog() {
+    const i = upd.info;
+    if (!i) return;
+    $('#updTitle').textContent = upd.ready ? 'Update installed' : `Version ${i.latest} is ready`;
+    $('#updText').textContent = upd.ready
+      ? 'Restart Slides Forever to start using the new version.'
+      : `You have version ${i.current}. The update is about ${Math.max(1, Math.round(i.size / 1048576))} MB and keeps all your songs, services and settings.`;
+    $('#updNotes').hidden = !i.notes || upd.ready;
+    $('#updNotes').textContent = (i.notes || '').slice(0, 2000);
+    $('#updSub').textContent = st.outputOn && !upd.ready ? 'The projector will go off for a few seconds while the app restarts.' : '';
+    $('#updBar').hidden = !upd.busy;
+    $('#updGo').innerHTML = S.icon(upd.ready ? 'restart' : 'download') + (upd.ready ? 'Restart now' : 'Update now');
+    $('#updGo').disabled = upd.busy;
+    if (!$('#updateDialog').open) $('#updateDialog').showModal();
+  }
+  $('#btnUpdatePill').onclick = openUpdateDialog;
+  $('#btnCheckUpdate').onclick = () => checkForUpdate();
+  $('#updPage').onclick = () => invoke('open_url', { url: upd.info?.page || 'https://github.com/timmyogunkunle-ui/slides-forever/releases/latest' }).catch(() => {});
+  $('#setAutoUpdate').onchange = (e) => { st.settings.autoUpdateCheck = e.target.checked; save('settings'); };
+  listen('update-progress', ({ payload: p }) => {
+    const pct = p.total ? Math.min(100, (p.done / p.total) * 100) : 0;
+    $('#updBar i').style.width = pct + '%';
+    $('#updSub').textContent = `Downloading… ${Math.round(pct)}%`;
+  });
+  $('#updGo').onclick = async () => {
+    if (upd.ready) {
+      // let pending saves finish before closing
+      await new Promise((r) => setTimeout(r, 400));
+      return invoke('restart_app').catch((e) => toast(String(e), true));
+    }
+    if (upd.busy || !upd.info?.url) return;
+    upd.busy = true;
+    openUpdateDialog();
+    try {
+      await invoke('install_update', { url: upd.info.url, size: upd.info.size });
+      upd.ready = true;
+      $('#btnUpdatePill').hidden = false;
+      $('#btnUpdatePill span:last-child').textContent = 'Restart to update';
+    } catch (e) {
+      $('#updSub').textContent = String(e);
+      toast(String(e), true);
+    } finally {
+      upd.busy = false;
+      if ($('#updateDialog').open) {
+        const err = !upd.ready && $('#updSub').textContent;
+        openUpdateDialog();
+        if (err) $('#updSub').textContent = err;
+      }
+    }
+  };
+
   // ---------- init ----------
   async function init() {
     paintIcons();
@@ -2603,6 +2816,7 @@
         ticker: { ...d.ticker, ...(settings.ticker || {}) },
         video: { ...d.video, ...(settings.video || {}) },
         filters: { ...d.filters, ...(settings.filters || {}) },
+        multi: { ...d.multi, ...(settings.multi || {}), mode: 'single' },
       };
       // v1.3 introduced the walnut studio look: switch everyone over once (they can change back in Settings).
       if (!settings.uiVersion) { st.settings.theme = 'studio'; st.settings.uiVersion = 2; save('settings'); }
@@ -2643,6 +2857,9 @@
     updateOutputUi();
     refreshDisplays();
     loadBibles().then(() => { if (st.book == null) selectBook(42, 3); });
+    window.__TAURI__.app?.getVersion?.().then((v) => { $('#appVersion').textContent = v; }).catch(() => {});
+    $('#setAutoUpdate').checked = st.settings.autoUpdateCheck !== false;
+    if (st.settings.autoUpdateCheck !== false) setTimeout(() => checkForUpdate({ quiet: true }), 6000);
     $('#songSearch').focus();
     invoke('app_ready');
   }

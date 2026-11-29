@@ -45,13 +45,24 @@
     stage.dataset.tr = p.transition || 'fade';
     let slide = p.slide || null;
     if (p.standby) slide = p.standby;
-    stage.classList.toggle('black', !!p.black || !slide);
+    // Two windows at once (standby always takes the whole screen).
+    const multi = p.multi && !p.standby ? p.multi : null;
+    stage.classList.toggle('black', !!p.black || (!slide && !multi));
     textWrap.classList.toggle('cleared', !!p.clear && !p.standby);
     // Background and media layers can be hidden on their own (they keep playing underneath).
     bgWrap.classList.toggle('cleared', !!p.clearBg && !p.standby);
     mediaWrap.classList.toggle('cleared', !!p.clearMedia && !p.standby);
     S.renderTicker(tickerHost, p.black ? null : p.ticker);
     S.renderFilters(stage, p.hideFilters ? null : p.filters);
+    S.renderMulti(stage, multi, { style: p.style, hideText: p.clear, hideBg: p.clearBg, hideMedia: p.clearMedia });
+    if (multi) {
+      // the single-slide layers sit empty underneath until the layout goes back to one window
+      mediaVideo = null;
+      swap(bgWrap, 'none', null);
+      swap(mediaWrap, 'none', null);
+      swap(textWrap, 'none', null);
+      return;
+    }
     if (!slide) return; // keep layers so un-blacking resumes instantly
 
     const isText = slide.kind === 'text';

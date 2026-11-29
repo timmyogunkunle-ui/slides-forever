@@ -14,6 +14,7 @@
       <span data-icon="search"></span><span class="omni-text">Search songs, verses, media…</span><kbd>Ctrl K</kbd>
     </button>
     <div class="top-actions">
+      <button class="update-pill" id="btnUpdatePill" title="A new version of Slides Forever is ready" hidden><span data-icon="download"></span><span>Update</span></button>
       <button class="display-pill" id="btnDisplays" title="Choose the screens the live output goes to">
         <span data-icon="monitor"></span><b id="displayLabel">Choose display</b><span data-icon="down"></span>
       </button>
@@ -64,6 +65,11 @@
         <span class="live-chip"><i></i>Live</span>
         <span class="item-title" id="liveTitle">Nothing live</span>
         <div class="grow"></div>
+<div class="win-tabs" id="winTabs" hidden>
+          <button class="win-tab" data-win="0" title="Control window 1 (Ctrl+1)">1</button>
+          <button class="win-tab" data-win="1" title="Control window 2 (Ctrl+2)">2</button>
+        </div>
+        <button class="icon-btn" id="btnLayout" title="Screen layout: one slide, or two at once"><span data-icon="single"></span></button>
         <select class="mini-select" id="liveTransition" title="Transition">
           <option value="fade">Fade</option><option value="slide">Slide</option><option value="zoom">Zoom</option>
           <option value="wipe">Wipe</option><option value="blur">Blur</option><option value="cut">Cut</option>
@@ -456,12 +462,40 @@
           </label>
           <button class="btn" id="btnImportBible"><span data-icon="upload"></span>Import another Bible…</button>
           <p class="muted small">JSON Bible files or text files with one verse per line (e.g. <code>John 3:16 For God so loved…</code>).</p>
+          <h3>Updates</h3>
+          <p class="muted small" id="updateStatus">You have version <b id="appVersion"></b>.</p>
+          <div class="row-btns"><button class="btn" id="btnCheckUpdate"><span data-icon="refresh"></span>Check for updates</button></div>
+          <label class="check small"><input type="checkbox" id="setAutoUpdate" /> Check for updates when the app opens</label>
         </div>
       </div>
       <div class="modal-foot">
         <span class="muted small">Enter = go live · ← → = slides · B = black · C = clear · S = standby · T = scrolling message · Esc = clear all</span>
         <div class="grow"></div>
         <button class="btn primary" data-close><span data-icon="check"></span>Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Update -->
+  <dialog class="modal narrow" id="updateDialog">
+    <div class="modal-inner">
+      <div class="modal-head">
+        <span class="badge" data-icon="download"></span>
+        <h2 id="updTitle">Update Slides Forever</h2>
+        <div class="grow"></div>
+        <button class="icon-btn" data-close title="Close"><span data-icon="x"></span></button>
+      </div>
+      <div class="modal-body">
+        <p id="updText"></p>
+        <pre class="upd-notes" id="updNotes" hidden></pre>
+        <div class="busy-progress upd-bar" id="updBar" hidden><i></i></div>
+        <p class="muted small" id="updSub"></p>
+      </div>
+      <div class="modal-foot">
+        <button class="btn ghost" id="updPage">See it on GitHub</button>
+        <div class="grow"></div>
+        <button class="btn" data-close id="updLater">Later</button>
+        <button class="btn primary" id="updGo"><span data-icon="download"></span>Update now</button>
       </div>
     </div>
   </dialog>
