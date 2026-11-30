@@ -417,6 +417,28 @@ mod tests {
         assert_eq!(search(&b, "phil 4:13").title, "Philippians 4");
     }
 
+    /// Checks the Bibles in a real library folder load and search:
+    /// SF_LIB="C:\...\Slides Forever" cargo test --release library_bibles -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn library_bibles() {
+        let dir = std::env::var("SF_LIB").expect("set SF_LIB to the library folder");
+        let all = load_all(Path::new(&dir));
+        for b in &all {
+            let verses: usize = b.books.iter().map(|bk| bk.chapters.iter().map(|c| c.len()).sum::<usize>()).sum();
+            println!("{} : {} books, {} verses", b.name, b.books.len(), verses);
+            assert_eq!(b.books.len(), 66, "{}", b.name);
+            let r = search(b, "John 3:16");
+            assert_eq!(r.selected, vec![16], "{}", b.name);
+            let r = search(b, "2 Chronicles");
+            assert_eq!(r.kind, "reference", "{}", b.name);
+            let r = search(b, "shepherd");
+            assert_eq!(r.kind, "text");
+            println!("   John 3:16 = {}", search(b, "John 3:16").verses[15].text);
+            println!("   Psalm 23:1 = {}", search(b, "Psalm 23:1").verses[0].text);
+        }
+    }
+
     #[test]
     fn book_names_alone() {
         let b = kjv();

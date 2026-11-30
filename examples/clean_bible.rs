@@ -742,7 +742,8 @@ fn fix_word(raw: &str, aligned: Option<(&String, u32)>, id: u32, vocab: &std::co
     let mut w: String = raw.trim_start_matches(|c: char| matches!(c, '?' | '^' | '*' | '!' | '»' | '«' | '>' | '<' | '°' | '§' | '¥' | '£' | '™' | '|' | '/' | '\\' | ']' | '}' | '~' | '+' | '=' | '#' | '%' | '&' | '@')).to_string();
     w = w.replace(['^', '*', '§', '¥', '°', '™'], "");
     let core: String = w.chars().filter(|c| c.is_alphabetic()).collect();
-    if lord.is_match(&core) {
+    // a garbled LORD ("LonD", "LoRp") - but a real "Lord" stays as it is
+    if lord.is_match(&core) && core != "Lord" {
         let (a, b) = w.split_at(w.find(|c: char| c.is_alphabetic()).unwrap_or(0));
         let tail: String = b.chars().skip_while(|c| c.is_alphabetic()).collect();
         return format!("{a}LORD{tail}");
@@ -756,7 +757,8 @@ fn fix_word(raw: &str, aligned: Option<(&String, u32)>, id: u32, vocab: &std::co
             return w.replacen('l', "I", 1);
         }
     }
-    if id != u32::MAX && !vocab.contains(&id) {
+    // swap a misread word for the guide's word (only for scans; a clean digital text keeps its own words)
+    if id != u32::MAX && !vocab.contains(&id) && std::env::var("CLEAN_NO_ALIGNFIX").is_err() {
         if let Some((rw, rid)) = aligned {
             let x = &it.words[id as usize];
             let y = &it.words[rid as usize];
